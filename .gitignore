@@ -1,6 +1,9 @@
 # Modelos entrenados de PyTorch
 *.pth
 
+# Resultados de las corridas (rewards, checkpoints, configuración)
+resultados/
+
 # Python
 __pycache__/
 *.pyc
