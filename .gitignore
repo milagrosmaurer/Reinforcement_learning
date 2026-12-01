@@ -1,0 +1,6 @@
+# Modelos entrenados de PyTorch
+*.pth
+
+# Python
+__pycache__/
+*.pyc
