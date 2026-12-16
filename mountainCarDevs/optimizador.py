@@ -2,8 +2,8 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 import torch.optim as optim
-from .utiles import DQN, ruta_resultado
-from collections import namedtuple
+from .utiles import DQN
+import os
 from pypdevs.infinity import INFINITY
 from pypdevs.DEVS import AtomicDEVS
 import numpy as np
@@ -20,19 +20,19 @@ class OptimizadorState:
         self.sigma = INFINITY
 
 class Optimizador(AtomicDEVS):
-    def __init__(self, seed: int, nombre_archivos: str, n_obs: int, n_actions: int,name: str ="Optimizador",gamma: float = 0.99, lr: float = 1e-3, N: int = 500):
+    def __init__(self, seed: int, carpeta: str, n_obs: int, n_actions: int,name: str ="Optimizador",gamma: float = 0.99, lr: float = 1e-3, N: int = 500, guardar_cada: int = 50):
         '''
         seed: semilla
-        nombre_archivos: nombre de los archivos donde se guardan los datos
+        carpeta: carpeta de la corrida. Los checkpoints se guardan en <carpeta>/checkpoints/
         n_obs: cantidad de observaciones que tiene el entorno
         n_actions: cantidad de acciones que tiene el entorno
         name: nombre del atómico
         gamma: parámetro gamma (discount factor)
         lr: parámetro learning rate (de la red DQN)
         N: cantidad de optimizaciones realizadas a la red para hacer la copia de la policy net a la target net
+        guardar_cada: cada cuántos episodios terminados se guarda un checkpoint de la policy net
 
         '''
-        #TODO guardar la red solo si episodios > eps_decay
         AtomicDEVS.__init__(self, name = name)
         torch.manual_seed(seed)
         self.state = OptimizadorState()
@@ -54,9 +54,9 @@ class Optimizador(AtomicDEVS):
         self.n_actualizaciones = 0
         self.ventana = 100
         self.pasos_ep = 0
-        self.retornos = []
-        self.mejor_recompensa = -float("inf")
-        self.nombre_archivos = nombre_archivos
+        self.carpeta_checkpoints = os.path.join(carpeta, "checkpoints")
+        os.makedirs(self.carpeta_checkpoints, exist_ok=True)
+        self.guardar_cada = guardar_cada
         
         
     def intTransition(self):
@@ -81,10 +81,12 @@ class Optimizador(AtomicDEVS):
             self.state.sigma = INFINITY
             if terminated or truncated:
                 self.episodios += 1
-                self.retornos.append(self.pasos_ep)
-                if self.pasos_ep > self.mejor_recompensa:
-                    self.mejor_recompensa = self.pasos_ep
-                    torch.save(self.policy_net.state_dict(), ruta_resultado(f"mejor_modelo_{self.nombre_archivos}.pth"))
+                # self.episodios arranca en 1, así que los terminados son episodios - 1.
+                # ep00050.pth = pesos al terminar el episodio 50 (se corresponde con rewards[:50]).
+                terminados = self.episodios - 1
+                if terminados % self.guardar_cada == 0:
+                    torch.save(self.policy_net.state_dict(),
+                               os.path.join(self.carpeta_checkpoints, f"ep{terminados:05d}.pth"))
                 self.pasos_ep = 0
             else:
                 self.pasos_ep += 1
@@ -107,9 +109,6 @@ class Optimizador(AtomicDEVS):
             torch.nn.utils.clip_grad_value_(self.policy_net.parameters(), 100)
             self.optimizer.step()
             self.state.policy_pesos = self.policy_net.state_dict()
-
-            if self.pasos % 5000 == 0:
-                torch.save(self.policy_net.state_dict(), ruta_resultado(f"modelo_pesos_{self.nombre_archivos}.pth"))
 
             self.state.policy_pesos = self.policy_net.state_dict() 
             self.state.sigma = 0.0

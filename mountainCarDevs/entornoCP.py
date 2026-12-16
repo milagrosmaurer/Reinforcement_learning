@@ -1,8 +1,7 @@
 import numpy as np
 from pypdevs.DEVS import AtomicDEVS
 from pypdevs.infinity import INFINITY
-import json
-from .utiles import ruta_resultado
+from .utiles import guardar_json
 import math
 
 '''
@@ -24,7 +23,10 @@ class EntornoCPState:
 
 class EntornoCP(AtomicDEVS):
 
-    def __init__(self,nombre_archivos, seed,name = "EntornoCP", max_episodios = None):
+    def __init__(self, carpeta, seed,name = "EntornoCP", max_episodios = None):
+        '''
+        carpeta: carpeta de la corrida, donde se guarda rewards.json.
+        '''
         AtomicDEVS.__init__(self,name=name)
         # Si se indica, al completar max_episodios el entorno se pasiva (no hace más resets)
         # y la simulación termina sola, igual que el for de episodios de Gym.
@@ -47,7 +49,7 @@ class EntornoCP(AtomicDEVS):
         self.episodios = 1
         self.pasos = 0
         self.cum_reward = 0
-        self.nombre_archivo = nombre_archivos
+        self.carpeta = carpeta
         self.rewards = []
         self.start_pos = []
         self.max_positions = []
@@ -116,18 +118,20 @@ class EntornoCP(AtomicDEVS):
                     f"episodios en 500={np.mean(ult == 500)*100:.0f}%")
             self.cum_reward = 0
             if self.max_episodios is not None and len(self.rewards) >= self.max_episodios:
-                with open(ruta_resultado(f"resultados_{self.nombre_archivo}.json"), "w") as archivo:
-                    json.dump({"rewards": self.rewards}, archivo)
+                self.guardar_rewards()
                 self.state.sigma = INFINITY
                 return self.state
             self.state = EntornoCPState(self.rng)
             self.state.sigma = 1.0
             if self.episodios % 500 == 0:
-                with open(ruta_resultado(f"resultados_{self.nombre_archivo}.json"), "w") as archivo:
-                    json.dump({"rewards": self.rewards}, archivo)
+                # Guardado parcial: si la corrida se corta, no se pierde todo.
+                self.guardar_rewards()
         else:
             self.state.sigma = INFINITY
         return self.state
+
+    def guardar_rewards(self):
+        guardar_json(self.carpeta, "rewards.json", {"rewards": self.rewards})
 
     def timeAdvance(self):
 

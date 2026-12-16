@@ -3,6 +3,8 @@ import json
 import math
 import os
 import time
+from datetime import datetime
+from pathlib import Path
 
 import gymnasium as gym
 import matplotlib.pyplot as plt
@@ -12,6 +14,31 @@ import torch.nn.functional as F
 import torch.optim as optim
 from torch import nn
 
+from mountainCarDevs.utiles import HiperParametros
+from dataclasses import asdict
+
+# Carpeta raíz de los resultados de Gym. Igual que en DEVS, se ancla a la raíz del proyecto
+# (no al directorio desde donde se corre), así los resultados siempre terminan en el mismo lugar.
+RAIZ_RESULTADOS_GYM = Path(__file__).resolve().parent.parent / "resultados" / "gym"
+
+
+def crear_carpeta_corrida(entorno: str, seed: int, etiqueta: str = None) -> str:
+    '''
+    Crea y devuelve la carpeta de una corrida (mismo formato que DEVS):
+        resultados/gym/<entorno>/<fecha>_<hora>_seed<seed>[_<etiqueta>]/
+    '''
+    nombre = f"{datetime.now():%Y-%m-%d_%H%M%S}_seed{seed}"
+    if etiqueta:
+        nombre += f"_{etiqueta}"
+    carpeta = RAIZ_RESULTADOS_GYM / entorno / nombre
+    carpeta.mkdir(parents=True, exist_ok=True)
+    return str(carpeta)
+
+
+def guardar_json(carpeta: str, nombre_archivo: str, datos: dict, indent: int = None):
+    '''Guarda datos en <carpeta>/<nombre_archivo>.'''
+    with open(os.path.join(carpeta, nombre_archivo), "w") as archivo:
+        json.dump(datos, archivo, indent=indent)
 
 class ReplayMemory:
     """Buffer circular con arrays preasignados (sin None para estados terminales)."""
@@ -61,7 +88,7 @@ class DQN(nn.Module):
 
 class AgenteDQN:
     def __init__(self, n_observations, n_actions,
-                 batch_size=128, gamma=0.99, eps_start=0.99,
+                 batch_size=128, gamma=0.99, eps_start=1.0,
                  eps_end=0.01, eps_decay=4000, N=500, M=4,
                  lr=1e-3, mem_size=10000, seed=None):
         if seed is not None:
@@ -132,26 +159,39 @@ class AgenteDQN:
         self.target_net.load_state_dict(self.policy_net.state_dict())
 
 
-def train(num_episodes, nombre, seed=42, guardar=False,
-          eval_cada=None, mem_size=10000, ):
-    """
+
+def _entrenar(env_id, entorno, agente, hiper,num_episodes, nombre, seed, guardar, guardar_cada=50):
+    '''
+    Loop de entrenamiento común. Si guardar=True, cada corrida se guarda igual que en DEVS:
+        resultados/gym/<entorno>/<fecha>_<hora>_seed<seed>_<nombre>_entrenamiento/
+            config.json     -> parámetros de la corrida y tiempo de simulación
+            rewards.json    -> recompensa acumulada de cada episodio (guardado parcial cada 500)
+            checkpoints/    -> pesos de la policy net cada `guardar_cada` episodios
+                               (ep00050.pth = pesos al terminar el episodio 50)
     Devuelve (agente, lista_rewards, epsilons, tiempos_episodios).
+    '''
+    env = gym.make(env_id)
 
-    eval_cada: si se indica, evalúa greedy cada esa cantidad de episodios y guarda
-               en agente.mejor_estado los pesos del mejor checkpoint.
-    """
-    env = gym.make('MountainCar-v0')
-    env_eval = gym.make('MountainCar-v0') if eval_cada else None
-    n_actions = env.action_space.n
-    n_observations = env.observation_space.shape[0]
-
-    agente = AgenteDQN(n_observations=n_observations,
-                       n_actions=n_actions,
-                       mem_size=mem_size,
-                       seed=seed)
+    carpeta = None
+    if guardar:
+        modo = "entrenamiento"
+        carpeta = crear_carpeta_corrida(entorno, seed, f"{nombre}_{modo}" if nombre else modo)
+        carpeta_checkpoints = os.path.join(carpeta, "checkpoints")
+        os.makedirs(carpeta_checkpoints, exist_ok=True)
+        # Se guarda la configuración ANTES de entrenar: si la corrida se corta, igual queda registrada.
+        config = {
+            "fecha": datetime.now().isoformat(timespec="seconds"),
+            "modo": modo,
+            "hiperparametros": asdict(hiper),
+            "seed": seed,
+            "episodios": num_episodes,
+            "pasos": None,
+            "pesos": None,
+            "tiempo_simulacion_s": None,
+        }
+        guardar_json(carpeta, "config.json", config, indent=4)
 
     lista_rewards, epsilons, tiempos_episodios = [], [], []
-    mejor_score = -np.inf
     pasos_global = 0
 
     tiempo_inicial = time.time()
@@ -167,7 +207,7 @@ def train(num_episodes, nombre, seed=42, guardar=False,
         rewards = 0.0
 
         while not (terminated or truncated):
-            
+
             action = agente.elegir_accion(torch.from_numpy(state).unsqueeze(0))
             observation, reward, terminated, truncated, _ = env.step(action)
             pasos_global += 1
@@ -180,26 +220,77 @@ def train(num_episodes, nombre, seed=42, guardar=False,
             if pasos_global % agente.pasos_optimizar == 0:
                 agente.optimizar()
         lista_rewards.append(rewards)
-
-        if mejor_score < rewards:
-            mejor_score = rewards
-            torch.save(agente.policy_net.state_dict(), f'DQN_model_{nombre}_mejor_score.pth')
-            
         tiempos_episodios.append(time.time() - t0)
+
+        terminados = i_episode + 1
+        if guardar:
+            if terminados % guardar_cada == 0:
+                torch.save(agente.policy_net.state_dict(),
+                           os.path.join(carpeta_checkpoints, f"ep{terminados:05d}.pth"))
+            if terminados % 500 == 0:
+                # Guardado parcial
+                guardar_json(carpeta, "rewards.json", {"rewards": lista_rewards})
+
         if i_episode % 500 == 0:
             print(f'Episodio {i_episode} | recompensa {rewards} | epsilon {agente.epsilon:.3f}')
 
-    tiempo_final = time.time()
-            
+    tiempo_total = time.time() - tiempo_inicial
     env.close()
-    tiempo_total = tiempo_final - tiempo_inicial
+    print(f'El tiempo que tardó GYM fue: {tiempo_total:.2f}')
+
     if guardar:
-        torch.save(agente.policy_net.state_dict(), f'DQN_model_{nombre}.pth')
-        if agente.mejor_estado is not None:
-            torch.save(agente.mejor_estado, f'DQN_model_{nombre}_mejor_checkpoint.pth')
-        with open(f'resultados_{nombre}.json', 'w') as archivo:
-            json.dump({'lista_rewards': lista_rewards,
-                       'epsilons': epsilons,
-                       'tiempos_episodios': tiempo_total}, archivo, indent=4)
+        guardar_json(carpeta, "rewards.json", {"rewards": lista_rewards})
+        config["tiempo_simulacion_s"] = round(tiempo_total, 3)
+        config["episodios_completados"] = len(lista_rewards)
+        guardar_json(carpeta, "config.json", config, indent=4)
+        print(f'Resultados guardados en {carpeta}')
+
+    return agente, lista_rewards, epsilons, tiempos_episodios
 
 
+def train(num_episodes, nombre, hiper = None,seed=42, guardar=False):
+    """Entrena DQN en MountainCar-v0. Devuelve (agente, lista_rewards, epsilons, tiempos_episodios)."""
+    if hiper is None:
+        hiper = HiperParametros()
+    env = gym.make('MountainCar-v0')
+    n_actions = env.action_space.n
+    n_observations = env.observation_space.shape[0]
+    env.close()
+
+    agente = AgenteDQN(n_observations=n_observations,
+                       n_actions=n_actions,
+                       batch_size=hiper.batch_size,
+                       gamma=hiper.gamma,
+                       eps_start=hiper.eps_start,
+                       eps_end=hiper.eps_end,
+                       eps_decay=hiper.eps_decay,
+                       N=hiper.N,
+                       M=hiper.M,
+                       lr=hiper.lr,
+                       mem_size=hiper.mem_size,
+                       seed=seed)
+
+    return _entrenar('MountainCar-v0', 'mountaincar', agente, hiper,num_episodes, nombre, seed, guardar)
+
+
+def trainCP(num_episodes, nombre, seed=42, guardar=False, mem_size=10000):
+    """Entrena DQN en CartPole-v1. Devuelve (agente, lista_rewards, epsilons, tiempos_episodios)."""
+    env = gym.make("CartPole-v1")
+    n_actions = env.action_space.n
+    n_observations = env.observation_space.shape[0]
+    env.close()
+
+    agente = AgenteDQN(n_observations=n_observations,
+                       n_actions=n_actions,
+                       eps_start=1.0,
+                       eps_end=0.01,
+                       eps_decay=250,
+                       gamma=0.99,
+                       lr=5e-4,
+                       batch_size=128,
+                       mem_size=mem_size,
+                       M=1,
+                       N=500,
+                       seed=seed)
+
+    return _entrenar('CartPole-v1', 'cartpole', agente, num_episodes, nombre, seed, guardar)

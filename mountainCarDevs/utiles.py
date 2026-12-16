@@ -5,16 +5,32 @@ import numpy as np
 import torch
 import json
 import os
+from datetime import datetime
+from pathlib import Path
 import matplotlib.pyplot as plt
 
-# Carpeta donde se guardan los resultados de DEVS (relativa al directorio desde donde se corre)
-CARPETA_RESULTADOS_DEVS = os.path.join("resultados", "resultados_devs")
+# Carpeta raíz de los resultados de DEVS. Se ancla a la raíz del proyecto (no al directorio
+# desde donde se corre), así los resultados siempre terminan en el mismo lugar.
+RAIZ_RESULTADOS_DEVS = Path(__file__).resolve().parent.parent / "resultados" / "devs"
 
 
-def ruta_resultado(nombre_archivo: str) -> str:
-    '''Devuelve resultados/resultados_devs/<nombre_archivo> y crea la carpeta si no existe.'''
-    os.makedirs(CARPETA_RESULTADOS_DEVS, exist_ok=True)
-    return os.path.join(CARPETA_RESULTADOS_DEVS, nombre_archivo)
+def crear_carpeta_corrida(entorno: str, seed: int, etiqueta: str = None) -> str:
+    '''
+    Crea y devuelve la carpeta de una corrida:
+        resultados/devs/<entorno>/<fecha>_<hora>_seed<seed>[_<etiqueta>]/
+    '''
+    nombre = f"{datetime.now():%Y-%m-%d_%H%M%S}_seed{seed}"
+    if etiqueta:
+        nombre += f"_{etiqueta}"
+    carpeta = RAIZ_RESULTADOS_DEVS / entorno / nombre
+    carpeta.mkdir(parents=True, exist_ok=True)
+    return str(carpeta)
+
+
+def guardar_json(carpeta: str, nombre_archivo: str, datos: dict, indent: int = None):
+    '''Guarda datos en <carpeta>/<nombre_archivo>.'''
+    with open(os.path.join(carpeta, nombre_archivo), "w") as archivo:
+        json.dump(datos, archivo, indent=indent)
 
 
 FORCE = 0.001

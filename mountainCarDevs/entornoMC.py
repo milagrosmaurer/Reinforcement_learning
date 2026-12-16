@@ -3,8 +3,7 @@ from pypdevs.DEVS import AtomicDEVS
 from pypdevs.infinity import INFINITY
 import time
 import pickle
-import json
-from .utiles import ruta_resultado
+from .utiles import guardar_json
 import math
 
 
@@ -22,7 +21,10 @@ class EntornoMCState:
 
 class EntornoMC(AtomicDEVS):
 
-    def __init__(self,nombre_archivos, seed,name = "EntornoV2", max_episodios = None):
+    def __init__(self, carpeta, seed,name = "EntornoV2", max_episodios = None):
+        '''
+        carpeta: carpeta de la corrida, donde se guarda rewards.json.
+        '''
         AtomicDEVS.__init__(self,name=name)
         # Si se indica, al completar max_episodios el entorno se pasiva (no hace más resets)
         # la simulación termina sola porque todos los atómicos del acoplado se pasivan. 
@@ -35,11 +37,9 @@ class EntornoMC(AtomicDEVS):
         self.pasos = 0
         self.cum_reward = 0
         self.max_pos = self.state.pos
-        self.nombre_archivo = nombre_archivos
+        self.carpeta = carpeta
         self.rewards = []
-        self.start_pos = []
         self.max_positions = []
-        self.start_pos.append(self.state.pos)
         self.transiciones = []
         self.estados = []
         self.velocidades = []
@@ -87,23 +87,23 @@ class EntornoMC(AtomicDEVS):
             self.rewards.append(self.cum_reward)
             if len(self.rewards) % 50 == 0:
                 ult = np.array(self.rewards[-100:])
-                print(f"ep {len(self.rewards)}: prom100={ult.mean():.1f}  mejor={ult.max():.0f}  "
-                    f"episodios en -200={np.mean(ult == -200)*100:.0f}%")
+                print(f"ep {len(self.rewards)}: prom100={ult.mean():.1f}  mejor={ult.max():.0f}")
             self.cum_reward = 0
             if self.max_episodios is not None and len(self.rewards) >= self.max_episodios:
-                with open(ruta_resultado(f"resultados_{self.nombre_archivo}.json"), "w") as archivo:
-                    json.dump({"rewards": self.rewards}, archivo)
+                self.guardar_rewards()
                 self.state.sigma = INFINITY
                 return self.state
             self.state = EntornoMCState(self.rng)
-            self.start_pos.append(self.state.pos)
             self.state.sigma = 1.0
-            if self.episodios % 500 == 0:
-                with open(ruta_resultado(f"resultados_{self.nombre_archivo}.json"), "w") as archivo:
-                    json.dump({"rewards": self.rewards}, archivo)
+            if len(self.rewards) % 500 == 0:
+                # Guardado parcial
+                self.guardar_rewards()
         else:
             self.state.sigma = INFINITY
         return self.state
+
+    def guardar_rewards(self):
+        guardar_json(self.carpeta, "rewards.json", {"rewards": self.rewards})
 
     def timeAdvance(self):
 

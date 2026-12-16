@@ -2,8 +2,7 @@ import numpy as np
 from pypdevs.DEVS import AtomicDEVS
 from pypdevs.infinity import INFINITY
 import torch
-from .utiles import DQN, ruta_resultado
-import json
+from .utiles import DQN
 
 device = torch.device(
     "cuda" if torch.cuda.is_available() else
@@ -19,11 +18,10 @@ class AgenteState:
         self.estado_pendiente = None
 
 class Agente(AtomicDEVS):
-    def __init__(self, nombre_archivo: str,seed: int, n_obs: int, n_actions: int,epsilon: float = None,eps_start: float = 1.0, eps_end: float = 0.01, eps_decay: int = 3500, pesos: str = None,name: str = "agente"):
+    def __init__(self, seed: int, n_obs: int, n_actions: int,epsilon: float = None,eps_start: float = 1.0, eps_end: float = 0.01, eps_decay: int = 3500, pesos: str = None,name: str = "agente"):
         '''
         Atómico que simula el comportamiento del agente. Durante el entrenamiento toma los pesos del optimizador, sino toma los pesos del parámetro de la función. Si se especifica epsilon, eps_start y eps_end = 0,
         el agente NO toma acciones aleatorias.
-            nombre_archivo: nombre de los archivos resultantes que guardan datos.
             seed: semilla
             n_obs: el número de observaciones del entorno
             n_actions: el número de acciones que puede tomar el entorno. Se asume que si n_actions = 2,
@@ -37,7 +35,6 @@ class Agente(AtomicDEVS):
         self.state = AgenteState()
         torch.manual_seed(seed=seed)
         self.rng = np.random.default_rng(seed)
-        self.nombre_archivo = nombre_archivo
         self.policy_net = DQN(n_obs, n_actions).to(device=device)
         self.policy_net.eval()
         self.PESOS = self.addInPort("PESOS")
@@ -49,7 +46,6 @@ class Agente(AtomicDEVS):
         self.eps_start = eps_start
         self.eps_decay = eps_decay
         self.episodios = 1
-        self.epsilons = []
         self.n_obs = n_obs
         self.n_actions = n_actions
         if pesos:
@@ -78,12 +74,6 @@ class Agente(AtomicDEVS):
                 self.episodios += 1
                 self.state.sigma = INFINITY
                 self.state.estado_pendiente = None
-                self.epsilons.append(self.epsilon)
-                if self.episodios % 500 == 0:
-                    with open(ruta_resultado(f"resultados_eps_{self.nombre_archivo}.json"), "w") as archivo:
-                        json.dump({
-                            "eps": self.epsilons
-                        }, archivo)
             else:
                 # La acción NO se sortea acá: se decide al emitirla (outputFnc),
                 # así no se consumen números aleatorios en estados terminales y

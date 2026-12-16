@@ -1,7 +1,6 @@
 # mountainCarModularizado
 
-<!-- 2-3 líneas: qué es (DQN modelado como sistema DEVS con PythonPDEVS),
-     para qué entornos (MountainCar, CartPole) y que se valida contra la versión con Gym. -->
+Entorno de simulación y entrenamiento bajo la modalidad de Aprendizaje por Refuerzos.
 
 ## Requisitos
 <!-- Versión de Python (3.10), dependencias y versiones: pypdevs 2.4.1 (de dónde bajarlo,
@@ -43,5 +42,5 @@ py acopladoMC.py
 | N | 500 | Cantidad de optimizaciones para hacer la copia de la red de la política a la red objetivo |
 
 ## Resultados
-Los resultados se encuentran en una carpeta llamada Resultados/resultados_devs, se guarda un archivo json para el valor del epsilon y otro para las recompensas.
+Los resultados se encuentran en una carpeta llamada Resultados/resultados_devs, se guarda un archivo json para el valor del epsilon y otro para las recompensas. 
 
