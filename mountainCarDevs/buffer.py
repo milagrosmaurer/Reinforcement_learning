@@ -19,10 +19,10 @@ class Buffer(AtomicDEVS):
     '''
     - Cada transición (s, a, s', r, terminated) se escribe completa en el slot idx
     recién cuando llega s'. Así nunca hay slots a medio
-    escribir y el layout de los arrays es idéntico al de Gym.
+    escribir.
     - Muestrea con rng.integers(0, size, batch_size) sobre los mismos índices.
     - Pide un batch cuando pasos_globales % M == 0 y size >= batch_size, justo después
-    de guardar la transición.
+    de guardar la transición (solo samplea cuando el optimizador va a optimizar).
     '''
     def __init__(self, capacity: int, n_obs: int, seed: int = None,name: str = 'BufferV3', batch_size: int = 128, M: int = 4):
         '''

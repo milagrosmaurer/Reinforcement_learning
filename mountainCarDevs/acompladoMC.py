@@ -92,8 +92,8 @@ class MountainCarDevs(CoupledDEVS):
 
     def select(self, imm_children):
         '''
-        Desempate para eventos simultáneos (Classic DEVS ejecuta uno por vez).
-        Orden = el de un paso de Gym: guardar transición -> optimizar -> elegir acción.
+        Desempate para eventos simultáneos.
+        Orden = guardar transición -> optimizar -> elegir acción.
           1. Buffer: manda el batch.
           2. Optimizador: actualiza la red y manda los pesos.
           3. Agente: recién ahí decide la acción, con los pesos ya actualizados.
